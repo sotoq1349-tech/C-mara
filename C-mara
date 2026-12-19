@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <title>Cámara MIUI</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000000;
+      color: #ffffff;
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+    }
+    #app {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background: #000000;
+      overflow: hidden;
+    }
+    .top-bar {
+      position: relative;
+      z-index: 25;
+      padding: max(12px, env(safe-area-inset-top)) 14px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.72), transparent);
+    }
+    #viewport {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      background: #050505;
+      overflow: hidden;
+    }
+    #cameraVideo, #demoCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform-origin: center center;
+      transition: transform 180ms ease-out, filter 220ms ease;
+    }
+    #demoCanvas { display: none; }
+    .mode-foto { filter: none; }
+    .mode-video { filter: contrast(1.04) saturate(1.06); }
+    .mode-retrato { filter: contrast(1.06) brightness(1.03) saturate(1.1); }
+    .mode-pro { filter: contrast(1.12) saturate(1.14); }
+
+    #portraitVignette {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(circle at center, transparent 46%, rgba(0, 0, 0, 0.62) 100%);
+      opacity: 0;
+      transition: opacity 240ms ease;
+    }
+    #portraitVignette.active { opacity: 1; }
+
+    #gridOverlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: none;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: repeat(3, 1fr);
+    }
+    #gridOverlay.active { display: grid; }
+    #gridOverlay > div {
+      border-right: 1px solid rgba(255, 255, 255, 0.14);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    #gridOverlay > div:nth-child(3n) { border-right: none; }
+    #gridOverlay > div:nth-child(n+7) { border-bottom: none; }
+
+    #focusReticle {
+      position: absolute;
+      width: 78px;
+      height: 78px;
+      border: 2px solid #fbbf24;
+      border-radius: 12px;
+      transform: translate(-50%, -50%) scale(1.15);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 280ms ease, transform 280ms ease;
+      z-index: 15;
+    }
+    #focusReticle.show {
+      opacity: 0.95;
+      transform: translate(-50%, -50%) scale(1);
+    }
+
+    #shutterFlash {
+      position: fixed;
+      inset: 0;
+      background: #ffffff;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 40;
+      transition: opacity 180ms ease-out;
+    }
+    #shutterFlash.flash { opacity: 0.92; }
+
+    #screenFillLight {
+      position: fixed;
+      inset: 0;
+      background: radial-gradient(circle at center, rgba(255, 250, 235, 0.96) 0%, rgba(255, 244, 214, 0.88) 70%, rgba(255, 236, 195, 0.82) 100%);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 18;
+      transition: opacity 220ms ease;
+      mix-blend-mode: screen;
+    }
+    #screenFillLight.active { opacity: 0.92; }
+
+    .pill-btn {
+      background: rgba(24, 24, 27, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+      border-radius: 9999px;
+      padding: 8px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .pill-btn:active { transform: scale(0.96); }
+    .pill-btn.amber { color: #fbbf24; border-color: rgba(251, 191, 36, 0.45); }
+
+    #recBadge {
+      position: fixed;
+      top: calc(max(12px, env(safe-area-inset-top)) + 56px);
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 26;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      background: #dc2626;
+      color: #fff;
+      padding: 5px 14px;
+      border-radius: 9999px;
+      font-size: 13px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    #recBadge.active { display: inline-flex; }
+
+    #settingsDrawer {
+      position: fixed;
+      top: calc(max(12px, env(safe-area-inset-top)) + 56px);
+      left: 12px;
+      right: 12px;
+      z-index: 30;
+      display: none;
+      background: rgba(17, 17, 19, 0.96);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 24px;
+      padding: 16px;
+      backdrop-filter: blur(12px);
+    }
+    #settingsDrawer.open { display: block; }
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 13px;
+    }
+    .setting-row:last-child { border-bottom: none; }
+
+    #permissionGate {
+      position: fixed;
+      inset: 0;
+      z-index: 35;
+      background: radial-gradient(circle at top, #18181b 0%, #000000 70%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+    }
+    #permissionGate.hidden { display: none; }
+    .gate-icon {
+      width: 72px;
+      height: 72px;
+      border-radius: 24px;
+      background: rgba(251, 191, 36, 0.14);
+      border: 1px solid rgba(251, 191, 36, 0.4);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 16px;
+      font-size: 32px;
+    }
+    .perm-chips {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+      margin-bottom: 16px;
+      max-width: 340px;
+    }
+    .perm-chip {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #e4e4e7;
+    }
+    .perm-chip.ok {
+      color: #fbbf24;
+      border-color: rgba(251, 191, 36, 0.45);
+      background: rgba(251, 191, 36, 0.12);
+    }
+    #errorBox {
+      display: none;
+      max-width: 380px;
+      width: 100%;
+      background: rgba(127, 29, 29, 0.35);
+      border: 1px solid rgba(248, 113, 113, 0.5);
+      color: #fecaca;
+      border-radius: 16px;
+      padding: 12px 14px;
+      font-size: 12px;
+      line-height: 1.45;
+      text-align: left;
+      margin-bottom: 16px;
+    }
+    #errorBox.visible { display: block; }
+    .primary-btn {
+      background: #fbbf24;
+      color: #000000;
+      border: none;
+      border-radius: 9999px;
+      padding: 14px 24px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      width: 100%;
+      max-width: 300px;
+    }
+    .primary-btn:active { transform: scale(0.97); }
+    .secondary-btn {
+      margin-top: 10px;
+      background: rgba(255, 255, 255, 0.1);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 9999px;
+      padding: 11px 20px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      width: 100%;
+      max-width: 300px;
+    }
+
+    .bottom-dock {
+      position: relative;
+      z-index: 25;
+      background: #000000;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 10px 16px max(16px, env(safe-area-inset-bottom));
+    }
+    .zoom-row {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .zoom-btn {
+      background: #18181b;
+      color: #e4e4e7;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 9999px;
+      padding: 4px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .zoom-btn.active {
+      background: #fbbf24;
+      color: #000000;
+      border-color: #fbbf24;
+    }
+    .modes-row {
+      display: flex;
+      justify-content: center;
+      gap: 20px;
+      overflow-x: auto;
+      padding: 4px 8px 12px;
+      scrollbar-width: none;
+    }
+    .modes-row::-webkit-scrollbar { display: none; }
+    .mode-btn {
+      background: none;
+      border: none;
+      color: rgba(255, 255, 255, 0.62);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .mode-btn.active { color: #fbbf24; }
+
+    .shutter-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+      gap: 12px;
+    }
+    .round-side-btn {
+      width: 52px;
+      height: 52px;
+      border-radius: 9999px;
+      background: #18181b;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      overflow: hidden;
+      position: relative;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .round-side-btn img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    #shutterBtn {
+      width: 76px;
+      height: 76px;
+      border-radius: 9999px;
+      border: 4px solid #ffffff;
+      background: transparent;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    #shutterInner {
+      width: 60px;
+      height: 60px;
+      border-radius: 9999px;
+      background: #ffffff;
+      transition: all 140ms ease;
+    }
+    #shutterInner.video-ready {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: #dc2626;
+    }
+    #shutterInner.recording {
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      background: #dc2626;
+    }
+    #pauseBtn { display: none; }
+    #pauseBtn.visible { display: inline-flex; }
+
+    #toast {
+      position: fixed;
+      bottom: 185px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 45;
+      background: rgba(24, 24, 27, 0.94);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+      padding: 8px 16px;
+      border-radius: 9999px;
+      font-size: 12px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 200ms ease;
+      white-space: nowrap;
+    }
+    #toast.show { opacity: 1; }
+
+    #galleryModal {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(0, 0, 0, 0.96);
+      display: none;
+      flex-direction: column;
+    }
+    #galleryModal.open { display: flex; }
+    .gallery-header {
+      padding: max(12px, env(safe-area-inset-top)) 16px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .gallery-stage {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      overflow: hidden;
+    }
+    .gallery-stage img,
+    .gallery-stage video {
+      max-width: 100%;
+      max-height: 100%;
+      border-radius: 16px;
+      background: #09090b;
+    }
+    .gallery-strip {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 10px 16px max(16px, env(safe-area-inset-bottom));
+      border-top: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .gallery-thumb {
+      width: 54px;
+      height: 54px;
+      border-radius: 10px;
+      border: 2px solid rgba(255, 255, 255, 0.2);
+      overflow: hidden;
+      background: #18181b;
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+    .gallery-thumb.active { border-color: #fbbf24; }
+    .gallery-thumb img { width: 100%; height: 100%; object-fit: cover; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <header class="top-bar">
+      <button id="flashBtn" type="button" class="pill-btn amber">⚡ <span id="flashLabel">Auto</span></button>
+      <button id="drawerBtn" type="button" class="pill-btn">⚙ Ajustes</button>
+      <span id="statusBadge" class="pill-btn">2K·30</span>
+    </header>
+
+    <div id="recBadge">● <span id="recTimer">00:00</span></div>
+
+    <aside id="settingsDrawer">
+      <div class="setting-row">
+        <span>Calidad de foto 2K (2560×1440)</span>
+        <button id="toggle2K" type="button" class="pill-btn amber">2K Activo</button>
+      </div>
+      <div class="setting-row">
+        <span>Luz continua en video</span>
+        <button id="toggleVideoTorch" type="button" class="pill-btn amber">Activa</button>
+      </div>
+      <div class="setting-row">
+        <span>Marca de agua MIUI</span>
+        <button id="toggleWatermark" type="button" class="pill-btn amber">Activa</button>
+      </div>
+      <div class="setting-row">
+        <span>Cuadrícula de encuadre</span>
+        <button id="toggleGrid" type="button" class="pill-btn">Apagada</button>
+      </div>
+      <div class="setting-row">
+        <span>Audio al grabar video</span>
+        <button id="toggleAudio" type="button" class="pill-btn amber">Activado</button>
+      </div>
+      <div class="setting-row">
+        <span>Permisos (cámara, micro, notif.)</span>
+        <button id="requestPermsBtn" type="button" class="pill-btn amber">Solicitar</button>
+      </div>
+      <div class="setting-row">
+        <span>Pantalla de acceso</span>
+        <button id="openGateBtn" type="button" class="pill-btn">Reintentar</button>
+      </div>
+    </aside>
+
+    <main id="viewport">
+      <video id="cameraVideo" autoplay playsinline muted class="mode-foto"></video>
+      <canvas id="demoCanvas" class="mode-foto"></canvas>
+      <div id="screenFillLight"></div>
+      <div id="portraitVignette"></div>
+      <div id="gridOverlay">
+        <div></div><div></div><div></div>
+        <div></div><div></div><div></div>
+        <div></div><div></div><div></div>
+      </div>
+      <div id="focusReticle"></div>
+    </main>
+
+    <section id="permissionGate">
+      <div class="gate-icon">📷</div>
+      <h1 style="margin:0 0 8px;font-size:22px;">Cámara MIUI</h1>
+      <p id="gateHint" style="margin:0 0 14px;max-width:340px;font-size:13px;line-height:1.5;color:#d4d4d8;">
+        Pulsa <strong>Activar cámara</strong> para solicitar permisos de <strong>cámara</strong>, <strong>micrófono</strong> y <strong>notificaciones</strong>.
+      </p>
+      <div class="perm-chips" aria-label="Estado de permisos">
+        <span id="chipCam" class="perm-chip">Cámara: pendiente</span>
+        
